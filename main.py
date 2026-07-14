@@ -14,7 +14,7 @@ from src.audio.effect import DemucsVocalSeparator
 from src.audio.preprocessing import SpeechEnhancement
 from src.audio.io import SpeakerTimestampReader, TranscriptWriter
 from src.audio.analysis import WordSpeakerMapper, SentenceSpeakerMapper, Audio
-from src.audio.processing import AudioProcessor, Transcriber, PunctuationRestorer
+from src.audio.processing import AudioProcessor, Transcriber, IndicTranscriber, PunctuationRestorer
 from src.text.utils import Annotator
 from src.text.llm import LLMOrchestrator, LLMResultHandler
 from src.utils.utils import Cleaner, Watcher
@@ -61,7 +61,24 @@ async def main(audio_file_path: str):
     enhancer = SpeechEnhancement(config_path=config_path, output_dir=temp_dir)
     separator = DemucsVocalSeparator()
     processor = AudioProcessor(audio_path=audio_file_path, temp_dir=temp_dir)
-    transcriber = Transcriber(device=device, compute_type=compute_type)
+    stt_config = config.get("stt") or {}
+    stt_backend = stt_config.get("backend", "whisper")
+    if stt_backend == "ai4bharat":
+        indic_config = stt_config.get("ai4bharat") or {}
+        transcriber = IndicTranscriber(
+            model_name=indic_config.get("model_name", "ai4bharat/indic-conformer-600m-multilingual"),
+            language=indic_config.get("language", "ml"),
+            decoding=indic_config.get("decoding", "rnnt"),
+            device=device,
+            chunk_duration=indic_config.get("chunk_duration", 30.0),
+        )
+    else:
+        whisper_config = stt_config.get("whisper") or {}
+        transcriber = Transcriber(
+            model_name=whisper_config.get("model_name", "large-v3"),
+            device=device,
+            compute_type=compute_type,
+        )
     aligner = ForcedAligner(device=device)
     llm_handler = LLMOrchestrator(config_path=config_path, prompt_config_path=prompt_path, model_id="openai")
     llm_result_handler = LLMResultHandler()

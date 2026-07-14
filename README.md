@@ -221,6 +221,7 @@ $$
 ### Features
 
 - [x] Speech Enhancement
+- [x] Multilingual Speech-to-Text (Whisper & AI4Bharat IndicConformer for 22 Indian languages)
 - [x] Sentiment Analysis
 - [x] Profanity Word Detection
 - [x] Summary
@@ -294,6 +295,38 @@ DB_HOST=
 DB_PORT=
 DB_URL=
 ```
+
+---
+
+##### Speech-to-Text Backend
+
+By default, `Callytics` uses `faster-whisper` (`large-v3`) for speech-to-text, which works best for English and other
+high-resource languages. For Indian languages such as `Malayalam`, `Tamil`, `Telugu` or `Kannada`, Whisper accuracy can
+be poor. In that case you can switch to the [AI4Bharat IndicConformer](https://huggingface.co/ai4bharat/indic-conformer-600m-multilingual)
+backend, which is trained on all 22 officially recognized Indian languages.
+
+Configure the backend in `config/config.yaml`:
+
+```yaml
+stt:
+  backend: "ai4bharat"                                # Options: "whisper", "ai4bharat"
+  whisper:
+    model_name: "large-v3"
+  ai4bharat:
+    model_name: "ai4bharat/indic-conformer-600m-multilingual"
+    language: "ml"                                    # e.g. "ml" (Malayalam), "ta", "te", "kn", "hi"
+    decoding: "rnnt"                                  # "rnnt" (more accurate) or "ctc" (faster)
+    chunk_duration: 30                                # Seconds per inference chunk for long audio
+```
+
+*Notes:*
+
+- Unlike Whisper, the IndicConformer backend does not auto-detect the language, so set `stt.ai4bharat.language` to the
+  language of your calls.
+- Punctuation restoration is skipped for languages not supported by the punctuation model (e.g. Malayalam); the
+  downstream pipeline still works.
+- Forced alignment romanizes non-Latin scripts automatically, so word-level timestamps and diarization mapping keep
+  working for Indic scripts.
 
 ---
 

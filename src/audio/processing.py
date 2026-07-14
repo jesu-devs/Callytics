@@ -484,6 +484,151 @@ class Transcriber:
         return transcript, info
 
 
+class IndicTranscriber:
+    """
+    A class for transcribing audio files using AI4Bharat IndicConformer models,
+    which support 22 Indian languages including Malayalam, Tamil, Telugu and Kannada.
+
+    Parameters
+    ----------
+    model_name : str, optional
+        Hugging Face model id to load. Defaults to
+        'ai4bharat/indic-conformer-600m-multilingual'.
+    language : str, optional
+        Language code of the audio (e.g., 'ml' for Malayalam). Defaults to 'ml'.
+    decoding : str, optional
+        Decoding strategy, 'rnnt' (more accurate) or 'ctc' (faster). Defaults to 'rnnt'.
+    device : str, optional
+        Device to use for model inference ('cpu' or 'cuda'). Defaults to 'cpu'.
+    chunk_duration : float, optional
+        Duration in seconds of the chunks the audio is split into for inference,
+        which keeps memory usage bounded on long calls. Defaults to 30.0.
+
+    Attributes
+    ----------
+    model : transformers.PreTrainedModel
+        Loaded IndicConformer model for transcription.
+    language : str
+        Language code used for transcription.
+    decoding : str
+        Decoding strategy used for transcription.
+    device : str
+        Device used for inference.
+
+    Methods
+    -------
+    transcribe(audio_path)
+        Transcribes the audio file into text.
+    """
+
+    SAMPLE_RATE = 16000
+
+    def __init__(
+            self,
+            model_name: Annotated[str, "Hugging Face model id to load"] =
+            'ai4bharat/indic-conformer-600m-multilingual',
+            language: Annotated[str, "Language code of the audio, e.g., 'ml' for Malayalam"] = 'ml',
+            decoding: Annotated[str, "Decoding strategy, 'rnnt' or 'ctc'"] = 'rnnt',
+            device: Annotated[str, "Device to use for model inference"] = 'cpu',
+            chunk_duration: Annotated[float, "Chunk duration in seconds for inference"] = 30.0
+    ) -> None:
+        if not isinstance(model_name, str):
+            raise TypeError("Expected 'model_name' to be of type str")
+        if not isinstance(language, str):
+            raise TypeError("Expected 'language' to be of type str")
+        if decoding not in ("rnnt", "ctc"):
+            raise ValueError("Expected 'decoding' to be 'rnnt' or 'ctc'")
+        if not isinstance(device, str):
+            raise TypeError("Expected 'device' to be of type str")
+        if not isinstance(chunk_duration, (int, float)) or chunk_duration <= 0:
+            raise ValueError("Expected 'chunk_duration' to be a positive number")
+
+        from transformers import AutoModel
+
+        self.model_name = model_name
+        self.language = language
+        self.decoding = decoding
+        self.device = device
+        self.chunk_duration = float(chunk_duration)
+        self.model = AutoModel.from_pretrained(model_name, trust_remote_code=True)
+        self.model = self.model.to(device)
+        self.model.eval()
+
+    def transcribe(
+            self,
+            audio_path: Annotated[str, "Path to the audio file to transcribe"],
+            language: Annotated[Optional[str], "Language code overriding the configured one"] = None,
+            suppress_numerals: Annotated[bool, "Unused, kept for interface parity with Transcriber"] = False
+    ) -> Annotated[Tuple[str, dict], "Transcription text and additional information"]:
+        """
+        Transcribe an audio file into text using an AI4Bharat IndicConformer model.
+
+        Parameters
+        ----------
+        audio_path : str
+            Path to the audio file.
+        language : str, optional
+            Language code overriding the one set at initialization.
+        suppress_numerals : bool, optional
+            Unused, kept for interface parity with Transcriber.
+
+        Returns
+        -------
+        Tuple[str, dict]
+            The transcribed text and additional transcription metadata.
+
+        Examples
+        --------
+        >>> indic_transcriber = IndicTranscriber(language="ml")
+        >>> text, information = indic_transcriber.transcribe("example.wav")
+        >>> isinstance(text, str)
+        True
+        >>> information["language"]
+        'ml'
+        """
+        if not isinstance(audio_path, str):
+            raise TypeError("Expected 'audio_path' to be of type str")
+        if language is not None and not isinstance(language, str):
+            raise TypeError("Expected 'language' to be of type str if provided")
+
+        lang = language or self.language
+
+        audio_waveform = faster_whisper.decode_audio(audio_path)
+        waveform = torch.from_numpy(audio_waveform).unsqueeze(0)
+
+        chunk_samples = int(self.chunk_duration * self.SAMPLE_RATE)
+        min_samples = self.SAMPLE_RATE // 10
+        texts = []
+
+        with torch.inference_mode():
+            for start in range(0, waveform.shape[1], chunk_samples):
+                chunk = waveform[:, start:start + chunk_samples]
+                if chunk.shape[1] < min_samples:
+                    continue
+                text = self.model(chunk.to(self.device), lang, self.decoding)
+                if isinstance(text, (list, tuple)):
+                    text = " ".join(str(t) for t in text)
+                text = text.strip()
+                if text:
+                    texts.append(text)
+
+        transcript = " ".join(texts)
+        info = {
+            "language": lang,
+            "language_probability": 1.0,
+            "model": self.model_name,
+            "decoding": self.decoding,
+        }
+
+        if self.device == 'cuda':
+            del self.model
+            torch.cuda.empty_cache()
+
+        print(transcript, info)
+
+        return transcript, info
+
+
 class PunctuationRestorer:
     """
     A class for restoring punctuation in transcribed text.

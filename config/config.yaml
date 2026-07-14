@@ -7,6 +7,16 @@ language:
   audio: "en"                                         # Options: "en", "tr"
   text: "en"                                          # Options: "en", "tr"
 
+stt:
+  backend: "whisper"                                  # Options: "whisper", "ai4bharat"
+  whisper:
+    model_name: "large-v3"                            # Options: "large-v3", "medium", "small", etc.
+  ai4bharat:
+    model_name: "ai4bharat/indic-conformer-600m-multilingual"
+    language: "ml"                                    # Options: "ml", "ta", "te", "kn", "hi", etc. (22 Indic languages)
+    decoding: "rnnt"                                  # Options: "rnnt" (more accurate), "ctc" (faster)
+    chunk_duration: 30                                # Seconds per inference chunk for long audio
+
 models:
   llama:
     model_name: "meta-llama/Llama-3.2-3B-Instruct"    # Options: "meta-llama/Llama-3.2-3B-Instruct", etc.
